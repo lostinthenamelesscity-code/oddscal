@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>目標回収率とオッズの計算ツール</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 p-8 flex items-center justify-center min-h-screen">
+    <div class="bg-white p-8 rounded-2xl shadow-xl max-w-4xl w-full">
+        <h1 class="text-3xl font-bold text-gray-800 text-center mb-2">目標回収率とオッズの計算ツール</h1>
+        <p class="text-gray-600 text-center mb-8">
+            目標回収率とオッズを入力すると、必ず回収額が目標回収率を上回るように、賭けるべき「掛け金」と「回収額」を自動で計算します。
+        </p>
+
+        <!-- 入力エリア -->
+        <div class="space-y-6">
+            <div class="bg-blue-50 p-6 rounded-xl shadow-inner">
+                <div class="flex items-center space-x-4 mb-4">
+                    <label for="target-rate" class="text-lg font-semibold text-gray-700 whitespace-nowrap">目標回収率：</label>
+                    <input type="number" id="target-rate" value="0.79" step="0.01" max="0.79" class="flex-1 p-3 rounded-xl border border-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-200">
+                </div>
+                <div class="text-sm text-gray-500">
+                    <p>※単勝の理論上の回収率最大値は80%です。なので、0.80以上を入力すると計算できません。<br>そのようなオッズは存在しない。<br>
+                       また、勝ち馬投票券の最低購入金額は１００円なため、0.79でも、端数処理の関係で計算できないオッズも存在します。<br>
+		       当然ですが、理論値80％に近づくほど、すべての単勝馬券で20％負ける計算に収束します。
+		    </p>
+                </div>
+            </div>
+
+            <div class="bg-gray-50 p-6 rounded-xl shadow-inner">
+                <h2 class="text-xl font-semibold text-gray-700 mb-4">オッズの入力 (5個〜18個)</h2>
+                <div id="odds-container" class="space-y-3 mb-4">
+                    <!-- オッズ入力欄がここに動的に追加されます -->
+                </div>
+                <div class="flex space-x-4">
+                    <button id="add-odds" class="flex-1 py-2 px-4 bg-green-500 text-white font-semibold rounded-xl hover:bg-green-600 transition duration-200 shadow-lg">
+                        オッズを追加
+                    </button>
+                    <button id="remove-odds" class="flex-1 py-2 px-4 bg-red-500 text-white font-semibold rounded-xl hover:bg-red-600 transition duration-200 shadow-lg">
+                        オッズを削除
+                    </button>
+                </div>
+            </div>
+
+            <div class="text-center">
+                <button id="calculate-button" class="w-full py-3 px-6 bg-indigo-600 text-white text-xl font-bold rounded-2xl hover:bg-indigo-700 transition duration-200 shadow-lg transform hover:scale-105">
+                    計算
+                </button>
+            </div>
+        </div>
+
+        <!-- 結果表示エリア -->
+        <div id="results-area" class="mt-8 hidden">
+            <div id="message-area" class="text-center mb-4"></div>
+            <div class="bg-white p-6 rounded-xl shadow-inner border border-gray-200">
+                <table class="w-full text-left table-auto">
+                    <thead>
+                        <tr class="bg-gray-200 text-gray-700">
+                            <th class="p-4 rounded-tl-xl">オッズ</th>
+                            <th class="p-4">掛け金</th>
+                            <th class="p-4 rounded-tr-xl">回収額</th>
+                        </tr>
+                    </thead>
+                    <tbody id="results-table-body" class="divide-y divide-gray-200">
+                        <!-- 結果がここに表示されます -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="summary" class="mt-4 p-4 rounded-xl bg-gray-100 shadow-inner text-gray-700">
+                <p class="font-semibold text-sm">合計掛け金: <span id="total-stakes" class="font-bold text-lg text-indigo-600"></span> 円</p>
+                <p class="font-semibold text-sm">目標回収額（合計掛け金 × 目標回収率）: <span id="target-payout" class="font-bold text-lg text-green-600"></span> 円</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const oddsContainer = document.getElementById('odds-container');
+            const addOddsButton = document.getElementById('add-odds');
+            const removeOddsButton = document.getElementById('remove-odds');
+            const calculateButton = document.getElementById('calculate-button');
+            const resultsArea = document.getElementById('results-area');
+            const resultsTableBody = document.getElementById('results-table-body');
+            const messageArea = document.getElementById('message-area');
+            const totalStakesSpan = document.getElementById('total-stakes');
+            const targetPayoutSpan = document.getElementById('target-payout');
+
+            const MIN_ODDS_COUNT = 5;
+            const MAX_ODDS_COUNT = 18;
+            const MIN_STAKE = 100;
+
+            // Initialize odds input fields
+            const initializeOddsInputs = () => {
+                for (let i = 0; i < 10; i++) {
+                    addOddsInput();
+                }
+            };
+
+            // Add a new odds input field
+            const addOddsInput = () => {
+                if (oddsContainer.children.length >= MAX_ODDS_COUNT) {
+                    showMessage('オッズの入力は最大18個です。', 'text-red-500');
+                    return;
+                }
+                const inputWrapper = document.createElement('div');
+                inputWrapper.className = 'flex items-center space-x-2';
+                inputWrapper.innerHTML = `
+                    <label class="text-gray-600">オッズ ${oddsContainer.children.length + 1}:</label>
+                    <input type="number" step="0.01" min="1.01" class="flex-1 p-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition duration-200 odds-input" placeholder="例: 2.5">
+                `;
+                oddsContainer.appendChild(inputWrapper);
+            };
+
+            // Remove the last odds input field
+            const removeOddsInput = () => {
+                if (oddsContainer.children.length <= MIN_ODDS_COUNT) {
+                    showMessage('オッズの入力は最低5個必要です。', 'text-red-500');
+                    return;
+                }
+                oddsContainer.lastChild.remove();
+            };
+
+            // Display a message to the user
+            const showMessage = (msg, colorClass) => {
+                messageArea.textContent = msg;
+                messageArea.className = `text-center mb-4 ${colorClass}`;
+            };
+            
+            // Clear results table and summary
+            const clearResults = () => {
+                resultsArea.classList.add('hidden');
+                resultsTableBody.innerHTML = '';
+                totalStakesSpan.textContent = '';
+                targetPayoutSpan.textContent = '';
+                messageArea.textContent = '';
+            };
+
+            // Main calculation logic
+            const calculateStakes = () => {
+                clearResults();
+
+                const targetRate = parseFloat(document.getElementById('target-rate').value);
+                const oddsInputs = Array.from(document.querySelectorAll('.odds-input')).map(input => parseFloat(input.value));
+
+                // 入力値のバリデーション
+                if (isNaN(targetRate) || targetRate <= 0 || targetRate > 1) {
+                    showMessage('目標回収率には0より大きく0.80以下の数値を入力してください。', 'text-red-500');
+                    return;
+                }
+                const validOdds = oddsInputs.filter(o => !isNaN(o) && o > 1);
+                if (validOdds.length < MIN_ODDS_COUNT || validOdds.length > MAX_ODDS_COUNT) {
+                    showMessage(`オッズは${MIN_ODDS_COUNT}個から${MAX_ODDS_COUNT}個の間で入力してください。`, 'text-red-500');
+                    return;
+                }
+                
+                // オッズを昇順にソート（最も低いオッズが先頭になるように）
+                validOdds.sort((a, b) => a - b);
+
+                let stakes = [];
+                let totalStakes = 0;
+                
+                // 適切な乗数（multiplier）を見つけるための反復計算
+                let multiplier = 100; // 掛け金が100円単位なので、乗数も100から始める
+                let conditionMet = false;
+                const MAX_ITERATIONS = 10000;
+                let iterations = 0;
+
+                while (!conditionMet && iterations < MAX_ITERATIONS) {
+                    stakes = [];
+                    totalStakes = 0;
+                    
+                    // ステップ1: 現在の乗数に基づいて掛け金を計算し、最低掛け金を適用
+                    for (const odds of validOdds) {
+                        const baseStake = (targetRate * multiplier) / odds;
+                        // 掛け金を100円単位に丸める
+                        const roundedStake = Math.round(baseStake / 100) * 100;
+                        const stake = Math.max(MIN_STAKE, roundedStake);
+                        stakes.push(stake);
+                        totalStakes += stake;
+                    }
+
+                    // ステップ2: すべての回収額が目標回収額を上回るかチェック
+                    const requiredPayout = totalStakes * targetRate;
+                    conditionMet = stakes.every((stake, index) => {
+                        const payout = stake * validOdds[index];
+                        return payout >= requiredPayout;
+                    });
+                    
+                    if (!conditionMet) {
+                        multiplier += 100;
+                    }
+                    iterations++;
+                }
+
+                if (!conditionMet) {
+                    showMessage('計算できませんでした。入力値を見直してください。', 'text-red-500');
+                    return;
+                }
+                
+                resultsArea.classList.remove('hidden');
+                showMessage('計算が完了しました。', 'text-green-600');
+
+                // 結果を表示
+                resultsTableBody.innerHTML = '';
+                const payouts = stakes.map((stake, index) => stake * validOdds[index]);
+                for (let i = 0; i < validOdds.length; i++) {
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="p-4">${validOdds[i].toFixed(2)}</td>
+                        <td class="p-4">${stakes[i]} 円</td>
+                        <td class="p-4">${Math.round(payouts[i])} 円</td>
+                    `;
+                    resultsTableBody.appendChild(row);
+                }
+
+                totalStakesSpan.textContent = totalStakes;
+                targetPayoutSpan.textContent = Math.round(totalStakes * targetRate);
+            };
+
+            // イベントリスナー
+            addOddsButton.addEventListener('click', addOddsInput);
+            removeOddsButton.addEventListener('click', removeOddsInput);
+            calculateButton.addEventListener('click', calculateStakes);
+
+            initializeOddsInputs();
+        });
+    </script>
+</body>
+</html>
